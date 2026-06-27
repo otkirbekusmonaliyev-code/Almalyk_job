@@ -1,0 +1,7 @@
+export enum DocumentType {
+  DIPLOMA = 'DIPLOMA',
+  CERTIFICATE = 'CERTIFICATE',
+  EXPERIENCE_PROOF = 'EXPERIENCE_PROOF',
+  CV = 'CV',
+  OTHER = 'OTHER',
+}

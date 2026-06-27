@@ -1,0 +1,7 @@
+export enum VacancyStatus {
+  DRAFT = 'DRAFT',
+  VALIDATING = 'VALIDATING',
+  ACTIVE = 'ACTIVE',
+  EXPIRED = 'EXPIRED',
+  ARCHIVED = 'ARCHIVED',
+}

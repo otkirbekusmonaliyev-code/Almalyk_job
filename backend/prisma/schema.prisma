@@ -1,0 +1,715 @@
+// This is your Prisma schema file.
+// Production schema for "Olmaliqda Ish Top" (Almalyk only).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// ---------------------------
+/// Enumerations
+/// ---------------------------
+
+enum Role {
+  CANDIDATE
+  EMPLOYER
+  ADMIN
+}
+
+enum OnboardingRole {
+  LOOKING_FOR_JOB
+  HIRING
+}
+
+enum ThemePreference {
+  light
+  dark
+  system
+}
+
+enum LanguageCode {
+  UZ_LAT
+  UZ_CYR
+  RU
+  EN
+}
+
+enum VacancyStatus {
+  DRAFT
+  VALIDATING
+  ACTIVE
+  EXPIRED
+  ARCHIVED
+}
+
+enum DocumentType {
+  DIPLOMA
+  CERTIFICATE
+  EXPERIENCE_PROOF
+  CV
+  OTHER
+}
+
+enum PaymentEntitlementType {
+  UNLOCK_APPLICATIONS
+  FEATURED_JOB
+  FEATURED_PROFILE
+}
+
+enum PaymentCurrency {
+  UZS
+  USD
+  EUR
+}
+
+enum PaymentStatus {
+  CREATED
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+}
+
+enum BadgeType {
+  TRUST_VERIFIED_CANDIDATE
+  TRUST_VERIFIED_EMPLOYER
+  TRUST_VERIFIED_COMPANY
+
+  PERFORMANCE_TOP_CANDIDATE
+  PERFORMANCE_TOP_EMPLOYER
+
+  SKILL
+
+  VISIBILITY_FEATURED_JOB
+  VISIBILITY_FEATURED_PROFILE
+}
+
+enum RatingTarget {
+  EMPLOYER
+  CANDIDATE
+}
+
+enum VerificationType {
+  CANDIDATE
+  EMPLOYER
+  COMPANY
+}
+
+enum VerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum VerificationMethod {
+  DOCUMENTS
+  ADMIN_REVIEW
+  MANUAL
+}
+
+enum ApplicationStatus {
+  APPLIED
+  VIEWED
+  INTERVIEW_REQUESTED
+  HIRED
+  REJECTED
+}
+
+enum ChatMessageType {
+  TEXT
+  FILE
+}
+
+enum AuditAction {
+  ONBOARDING_COMPLETED
+  DOCUMENT_UPLOADED
+  VERIFICATION_REQUESTED
+  VERIFICATION_APPROVED
+  VERIFICATION_REJECTED
+  VACANCY_CREATED
+  VACANCY_STATUS_CHANGED
+  APPLICATION_CREATED
+  APPLICATION_UNLOCK_GRANTED
+  ENTITLEMENT_GRANTED
+  HIRE_DECISION
+  UNLOCK_PAYMENT_PURCHASED
+}
+
+enum AIJobType {
+  VACANCY_DESCRIPTION_GENERATION
+  JOB_SPAM_DETECTION
+  JOB_QUALITY_SCORING
+  CANDIDATE_DOCUMENT_ANALYSIS
+  CANDIDATE_JOB_MATCHING
+}
+
+/// ---------------------------
+/// Core: Users & RBAC
+/// ---------------------------
+
+model users {
+  id        String   @id @default(cuid())
+  email     String?  @unique
+  phone     String?  @unique
+  passwordHash String?
+
+  role                Role     @default(CANDIDATE)
+  onboardingCompleted Boolean @default(false)
+  onboardingRole      OnboardingRole?
+  onboardingLanguage  LanguageCode?
+  themePreference     ThemePreference @default(system)
+
+  profileCompleteness Int @default(0)
+
+  candidateReputation Int @default(0)
+  employerReputation  Int @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  candidateProfile candidates_profile?
+  employerProfile  employers_account?
+
+  documents documents[]
+  cvs cvs?
+
+  candidateSkills candidates_skills[]
+  badges badges[]
+
+  verifications verifications[]
+  notifications notifications[]
+  auditLogs audit_logs[]
+
+  chatParticipants chat_participants[]
+  chatMessages chat_messages[]
+
+  employerRatingsReceived employer_ratings[] @relation("employer_ratings_employer")
+  employerRatingsGiven    employer_ratings[] @relation("employer_ratings_candidate")
+
+  candidateRatingsReceived candidate_ratings[] @relation("candidate_ratings_candidate")
+  candidateRatingsGiven    candidate_ratings[] @relation("candidate_ratings_employer")
+}
+
+model candidates_profile {
+  userId String @id
+
+  fullName        String
+  city            String @default("Almalyk")
+  about           String?
+  yearsExperience Int @default(0)
+
+  cvLastUpdatedAt DateTime?
+  verifiedCandidateAt DateTime?
+
+  user users @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  documents documents[]
+  skills candidates_skills[]
+  applications applications[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([city])
+}
+
+model employers_account {
+  userId String @id
+  companyId String?
+
+  user users @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  company companies?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model companies {
+  id            String @id @default(cuid())
+  ownerUserId  String? @unique
+
+  city          String @default("Almalyk")
+  name          String
+  logoUrl       String?
+  description   String?
+  employeesCount Int @default(0)
+
+  isVerified    Boolean @default(false)
+  verifiedAt    DateTime?
+
+  owner employers_account? @relation(fields: [ownerUserId], references: [userId])
+
+  memberships companies_membership[]
+  vacancies vacancies[]
+  ratingsReceived companies_reviews[]
+  verifications verifications[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([city])
+}
+
+model companies_membership {
+  userId    String
+  companyId String
+  role       String @default("EMPLOYEE")
+
+  user users @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company companies @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([userId, companyId])
+}
+
+/// ---------------------------
+/// Skills
+/// ---------------------------
+
+model skills {
+  id        String @id @default(cuid())
+  code      String @unique
+
+  nameUzLat String
+  nameUzCyr String
+  nameRu    String
+  nameEn    String
+
+  candidates candidates_skills[]
+  vacancySkills vacancy_skill_tags[]
+
+  createdAt DateTime @default(now())
+}
+
+model candidates_skills {
+  userId   String
+  skillId  String
+  level    Int    @default(1) // 1..N
+
+  user users @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skill skills @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  candidate candidates_profile @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@id([userId, skillId])
+  @@index([skillId])
+}
+
+model vacancy_skill_tags {
+  vacancyId String
+  skillId   String
+
+  vacancy vacancies @relation(fields: [vacancyId], references: [id], onDelete: Cascade)
+  skill   skills @relation(fields: [skillId], references: [id], onDelete: Restrict)
+
+  @@id([vacancyId, skillId])
+}
+
+/// ---------------------------
+/// Documents & CV
+/// ---------------------------
+
+model cvs {
+  userId String @id
+  summary String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user users @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model documents {
+  id String @id @default(cuid())
+
+  userId String
+  candidateProfileId String?
+
+  type DocumentType
+  storageUrl String
+  originalName String?
+  mimeType String?
+  sizeBytes BigInt?
+  ocrText String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user users @relation(fields: [userId], references: [id], onDelete: Cascade)
+  candidateProfile candidates_profile? @relation(fields: [candidateProfileId], references: [userId], onDelete: SetNull)
+
+  applications applications[]
+
+  @@index([userId])
+  @@index([candidateProfileId])
+}
+
+/// ---------------------------
+/// Vacancies lifecycle
+/// ---------------------------
+
+model vacancies {
+  id String @id @default(cuid())
+
+  employerCompanyId String
+
+  title String
+  description String
+  locationText String?
+
+  city String @default("Almalyk")
+
+  status VacancyStatus @default(DRAFT)
+  validatingNotes String?
+
+  jobQualityScore Int @default(0)
+
+  isFeatured Boolean @default(false)
+  featuredUntil DateTime?
+
+  searchRankScore Int @default(0)
+
+  expiresAt DateTime
+  archivedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  employer companies @relation(fields: [employerCompanyId], references: [id], onDelete: Cascade)
+
+  applications applications[]
+  skillTags vacancy_skill_tags[]
+
+  duplicatesFromId String?
+  duplicatesFrom vacancies? @relation("vacancy_duplicates", fields: [duplicatesFromId], references: [id], onDelete: SetNull)
+  duplicatesTo vacancies[] @relation("vacancy_duplicates")
+
+  @@index([employerCompanyId, status])
+  @@index([city, status, expiresAt])
+}
+
+/// ---------------------------
+/// Applications
+/// ---------------------------
+
+model applications {
+  id String @id @default(cuid())
+
+  vacancyId String
+  candidateUserId String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  status ApplicationStatus @default(APPLIED)
+
+  lastViewedAt DateTime?
+  interviewRequestAt DateTime?
+  hiredAt DateTime?
+  rejectedAt DateTime?
+
+  unlocks application_unlocks[]
+  employerFeedback employer_candidate_feedback?
+
+  vacancy vacancies @relation(fields: [vacancyId], references: [id], onDelete: Cascade)
+  candidate candidates_profile @relation(fields: [candidateUserId], references: [userId], onDelete: Cascade)
+
+  @@unique([vacancyId, candidateUserId])
+  @@index([candidateUserId, status])
+}
+
+model employer_candidate_feedback {
+  applicationId String @id
+
+  employerRating Int? // 1..5
+  feedbackText String?
+  createdAt DateTime @default(now())
+
+  application applications @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+}
+
+model application_unlocks {
+  id String @id @default(cuid())
+
+  applicationId String
+  employerUserId String
+
+  paidPaymentId String?
+  unlockType PaymentEntitlementType @default(UNLOCK_APPLICATIONS)
+  unlockedAt DateTime @default(now())
+  expiresAt DateTime?
+
+  application applications @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  employer users @relation(fields: [employerUserId], references: [id], onDelete: Cascade)
+
+  payment payments? @relation(fields: [paidPaymentId], references: [id], onDelete: SetNull)
+
+  @@unique([applicationId, employerUserId])
+  @@index([employerUserId])
+}
+
+/// ---------------------------
+/// Payments (value-based unlocks & featured)
+/// ---------------------------
+
+model payments {
+  id String @id @default(cuid())
+
+  userId String
+  entitlementType PaymentEntitlementType
+
+  amount Int
+  currency PaymentCurrency @default(UZS)
+
+  status PaymentStatus @default(CREATED)
+  provider String?
+  providerIntentId String? @unique
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  events payment_events[]
+  unlocks application_unlocks[]
+
+  user users @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model payment_events {
+  id String @id @default(cuid())
+  paymentId String
+  status PaymentStatus
+  rawPayload Json?
+  createdAt DateTime @default(now())
+
+  payment payments @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+}
+
+/// ---------------------------
+/// Badges & Verification (trust not sellable)
+/// ---------------------------
+
+model badges {
+  id String @id @default(cuid())
+
+  userId String
+  type BadgeType
+
+  // For skill badges
+  skillId String?
+
+  isActive Boolean @default(true)
+  expiresAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  user users @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skill skills? @relation(fields: [skillId], references: [id], onDelete: SetNull)
+
+  @@index([userId, type])
+}
+
+model verifications {
+  id String @id @default(cuid())
+
+  userId String
+  companyId String?
+
+  type VerificationType
+  status VerificationStatus @default(PENDING)
+  method VerificationMethod @default(MANUAL)
+
+  notes String?
+
+  adminUserId String?
+  decidedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user users @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company companies? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  admin users? @relation(fields: [adminUserId], references: [id], onDelete: SetNull)
+
+  @@index([type, status])
+}
+
+/// ---------------------------
+/// Company reviews & Ratings
+/// ---------------------------
+
+model companies_reviews {
+  id String @id @default(cuid())
+  companyId String
+  authorUserId String
+
+  rating Int
+  comment String?
+  createdAt DateTime @default(now())
+
+  company companies @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  author users @relation(fields: [authorUserId], references: [id], onDelete: Cascade)
+}
+
+model employer_ratings {
+  id String @id @default(cuid())
+
+  employerUserId String
+  candidateUserId String
+
+  targetType RatingTarget @default(EMPLOYER)
+
+  responseSpeed Int?
+  hireRatio Int?
+  activityLevel Int?
+  candidateFeedback Int?
+
+  overall Int @default(0)
+
+  createdAt DateTime @default(now())
+
+  employer users @relation("employer_ratings_employer", fields: [employerUserId], references: [id], onDelete: Cascade)
+  candidate users @relation("employer_ratings_candidate", fields: [candidateUserId], references: [id], onDelete: Cascade)
+
+  @@index([employerUserId])
+}
+
+model candidate_ratings {
+  id String @id @default(cuid())
+
+  candidateUserId String
+  employerUserId String
+
+  targetType RatingTarget @default(CANDIDATE)
+
+  interviewAttendance Int?
+  applicationQuality Int?
+  reliability Int?
+  employerFeedback Int?
+
+  overall Int @default(0)
+
+  createdAt DateTime @default(now())
+
+  candidate users @relation("candidate_ratings_candidate", fields: [candidateUserId], references: [id], onDelete: Cascade)
+  employer users @relation("candidate_ratings_employer", fields: [employerUserId], references: [id], onDelete: Cascade)
+
+  @@index([candidateUserId])
+}
+
+/// ---------------------------
+/// Chat (WebSocket gateway uses this)
+/// ---------------------------
+
+model chat_rooms {
+  id String @id @default(cuid())
+
+  vacancyId String?
+  applicationId String?
+
+  createdAt DateTime @default(now())
+
+  participants chat_participants[]
+  messages chat_messages[]
+
+  @@index([applicationId])
+}
+
+model chat_participants {
+  chatRoomId String
+  userId String
+
+  chatRoom chat_rooms @relation(fields: [chatRoomId], references: [id], onDelete: Cascade)
+  user users @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  joinedAt DateTime @default(now())
+
+  @@id([chatRoomId, userId])
+}
+
+model chat_messages {
+  id String @id @default(cuid())
+
+  chatRoomId String
+  senderUserId String
+
+  type ChatMessageType @default(TEXT)
+  text String?
+  fileUrl String?
+
+  createdAt DateTime @default(now())
+
+  chatRoom chat_rooms @relation(fields: [chatRoomId], references: [id], onDelete: Cascade)
+  sender users @relation(fields: [senderUserId], references: [id], onDelete: Cascade)
+
+  @@index([chatRoomId, createdAt])
+}
+
+/// ---------------------------
+/// Notifications & Audit
+/// ---------------------------
+
+model notifications {
+  id String @id @default(cuid())
+
+  userId String
+
+  type String
+  title String?
+  body String?
+  data Json?
+
+  isRead Boolean @default(false)
+  createdAt DateTime @default(now())
+
+  user users @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+}
+
+model audit_logs {
+  id String @id @default(cuid())
+
+  actorUserId String?
+  action AuditAction
+  entityType String?
+  entityId String?
+
+  ipAddress String?
+  userAgent String?
+  meta Json?
+
+  createdAt DateTime @default(now())
+
+  actor users? @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([actorUserId, createdAt])
+}
+
+/// ---------------------------
+/// AI jobs tracking
+/// ---------------------------
+
+model ai_jobs {
+  id String @id @default(cuid())
+
+  type AIJobType
+  status String @default("PENDING")
+
+  input Json?
+  output Json?
+  error String?
+
+  vacancyId String?
+  applicationId String?
+  candidateUserId String?
+
+  createdAt DateTime @default(now())
+}
+
